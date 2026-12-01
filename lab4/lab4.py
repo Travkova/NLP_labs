@@ -5,12 +5,14 @@ from transformers import GPT2LMHeadModel, GPT2Tokenizer
 np.random.seed(42)
 torch.manual_seed(42)
 
+device = torch.device("cpu")
+
 # Загрузка модели
 model_name = "sberbank-ai/rugpt3large_based_on_gpt2" 
 print(f"Загрузка модели '{model_name}'...")
 
 tokenizer = GPT2Tokenizer.from_pretrained(model_name)
-model = GPT2LMHeadModel.from_pretrained(model_name)
+model = GPT2LMHeadModel.from_pretrained(model_name).to(device)
 model.eval()
 
 # Целевые слова
@@ -28,7 +30,7 @@ def generate(
     num_beams=1,
     no_repeat_ngram_size=3
 ):
-    input_ids = tok.encode(text, return_tensors="pt")
+    input_ids = tok.encode(text, return_tensors="pt").to(device)
     print("Источник функции generate:", model.generate.__globals__['__file__'])
     
     out = model.generate(
