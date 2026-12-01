@@ -57,7 +57,7 @@ def check_result(text, t1, t2):
 generated = generate(
     model, tokenizer, prompt,
     do_sample=True,
-    max_length=150,
+    max_length=151,
     repetition_penalty=1.5,
     top_k=50,
     top_p=0.92,
