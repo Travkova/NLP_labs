@@ -9,12 +9,11 @@ class ZozhnikLogitsProcessor(LogitsProcessor):
     Обработчик меняет логиты следующего токена до выбора токена моделью.
     """
     def __init__(self, tokenizer, boost_words, ban_words, boost_value=2.5):
-        # Для запрета берём подтокены словоформ (жестче блокируем слово)
+        # Для запрета берём все подтокены словоформ
         banned_token_ids = self._words_to_token_ids(
             tokenizer, ban_words, first_token_only=False
             )
-        # Для продвижения берем первый подтокен формы:
-        # этого достаточно как толчка и меньше ломает генерацию
+        # Для продвижения берем первый подтокен формы
         boost_token_ids = self._words_to_token_ids(
             tokenizer, boost_words, first_token_only=True
             )
@@ -26,14 +25,12 @@ class ZozhnikLogitsProcessor(LogitsProcessor):
         self.banned_token_ids = banned_token_ids
         self.boost_token_ids = boost_token_ids
 
-        # Сохраняем id как тензоры, чтоб удобно переносить их на device в __call__
+        # Сохраняем id как тензоры
         self._banned_ids = torch.tensor(banned_token_ids, dtype=torch.long)
         self._boost_ids = torch.tensor(boost_token_ids, dtype=torch.long)
 
         print(f"[ZOZH] boost-токенов: {len(self.boost_token_ids)}")
         print(f"[ZOZH] ban-токенов: {len(self.banned_token_ids)}")
-
-        self.reset_stats()
 
     @staticmethod
     def _words_to_token_ids(tokenizer, words, first_token_only=False):
@@ -58,15 +55,7 @@ class ZozhnikLogitsProcessor(LogitsProcessor):
                     token_ids.extend(ids)  # все подтокены
         return token_ids
 
-    def reset_stats(self):
-        """Сбрасывает счетчики для отдельного запуска генерации"""
-        self.steps = 0
-        self.boost_applied = 0 # на скольких шагах буст реально применился
-        self.boosted_tokens = 0 # сколько boost-токенов получили бонус суммарно
-
     def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor) -> torch.FloatTensor:
-        self.steps +=1
-        
         # подавляем "вредняжки": запрещаем выбор этих токенов
         if self.banned_token_ids:
             banned = self._banned_ids.to(scores.device)
@@ -79,12 +68,8 @@ class ZozhnikLogitsProcessor(LogitsProcessor):
             col = scores[:, boost_ids]
             cutoff = scores.max(dim=-1, keepdim=True).values - 10.0
             mask = col >= cutoff
-            n = int(mask.sum().item())
-            if n > 0:
-                scores[:, boost_ids] = torch.where(mask, col + self.boost_value, col)
-                self.boost_applied +=1
-                self.boosted_tokens +=n
-
+            scores[:, boost_ids] = torch.where(mask, col + self.boost_value, col)
+            
         return scores
     
 def generate_text(model, tokenizer, prompt, logits_processor=None, max_new_tokens=70, seed=42):
@@ -174,7 +159,7 @@ def main():
         )
     logits_processor = LogitsProcessorList([processor])
 
-    # Нейтральный промпты без подсказок модели про полезную еду
+    # Нейтральные промпты
     prompts = [
     "Сегодня на ужин я планирую приготовить",
     "В дорогу я взял с собой еду:",
@@ -186,17 +171,8 @@ def main():
         print("\n--- Без обработчика ---")
         print(generate_text(model, tokenizer, prompt, logits_processor=None))
 
-        processor.reset_stats() # сброс перед запуском
         print("\n--- С ЗОЖ-обработчиком ---")
         print(generate_text(model, tokenizer, prompt, logits_processor=logits_processor))
-        print(
-            "Статистика:",
-            {
-                "шагов генерации": processor.steps,
-                "шагов с бустом": processor.boost_applied,
-                "boost-срабатываний (токенов)": processor.boosted_tokens,
-                },
-            )
 
 if __name__ == "__main__":
     main()
